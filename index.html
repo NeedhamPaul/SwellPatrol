@@ -2,15 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Swell Patrol</title>
 <style>
   body { margin: 0; background: #0b1020; color: #e8f1ff; font-family: system-ui, sans-serif; text-align: center; }
-  canvas { max-width: 100%; border: 2px solid #3a4a6b; margin-top: 16px; }
+  canvas { max-width: 100%; max-height: calc(100vh - 150px); border: 2px solid #3a4a6b; margin-top: 8px; }
+  #controls { display: flex; justify-content: center; gap: 12px; padding: 8px; }
+  #controls button { font-size: 24px; min-width: 72px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #controls button[data-key=" "] { background: #c94f3d; min-width: 110px; }
 </style>
 </head>
 <body>
 <canvas id="game" width="640" height="400"></canvas>
-<p>Steer with the left and right arrow keys. Shoot with the space bar. Press M to mute.</p>
+<div id="controls">
+  <button data-key="arrowleft" aria-label="Move left">&#9664;</button>
+  <button data-key="arrowright" aria-label="Move right">&#9654;</button>
+  <button data-key=" ">FIRE</button>
+  <button id="mute" aria-label="Sound on or off">&#128266;</button>
+</div>
+<p>Use the buttons, or the arrow keys and space bar. Press M to mute.</p>
 
 <script>
 // The canvas is the drawing surface; "ctx" is the pen we draw with.
@@ -480,8 +491,8 @@ function draw(t) {
   ctx.fillText('Level ' + (level + 1) + '    Score: ' + score + '    Lives: ' + lives +
                '    Left: ' + Math.max(0, L.goal - kills), 12, 24);
 
-  if (lives <= 0) message('Game over', 'Press Enter to play again');
-  else if (won) message('You won!', 'All five levels cleared. Press Enter to play again');
+  if (lives <= 0) message('Game over', 'Press Enter or tap here to play again');
+  else if (won) message('You won!', 'All five levels cleared. Press Enter or tap here');
   else if (bannerTime > 0) message('Level ' + (level + 1), L.name);
 }
 
@@ -497,6 +508,26 @@ function frame(ms) {
   draw(t);
   requestAnimationFrame(frame);
 }
+// ---------- TOUCH BUTTONS: holding one works like holding its key ----------
+for (const button of document.querySelectorAll('#controls button[data-key]')) {
+  const key = button.dataset.key;
+  const press = e => { e.preventDefault(); startAudio(); keys[key] = true; };
+  const release = () => { keys[key] = false; };
+  button.addEventListener('pointerdown', press);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, release);
+  button.addEventListener('pointerup', startAudio);      // some phones only allow sound on release
+  button.addEventListener('contextmenu', e => e.preventDefault());
+}
+document.getElementById('mute').addEventListener('click', () => {
+  startAudio();
+  muted = !muted;
+  speaker.gain.value = muted ? 0 : 1;
+});
+canvas.addEventListener('click', () => {               // tap the screen to play again
+  startAudio();
+  if (lives <= 0 || won) restart();
+});
+
 restart();
 requestAnimationFrame(frame);
 </script>
