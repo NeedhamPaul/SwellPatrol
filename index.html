@@ -15,7 +15,8 @@
   #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center;
     padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
   #controls > * { opacity: 0.65; }
-  #version { position: fixed; top: 6px; right: 10px; font-size: 13px; opacity: 0.7; }
+  #version { position: fixed; top: 0; right: 0; padding: 6px 10px; font-size: 13px; line-height: 16px; min-width: 40px; text-align: right; opacity: 0.7;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #controls #mute { position: fixed; top: 28px; right: 8px; height: 44px; min-width: 48px; }
   #controls button { font-size: 24px; min-width: 56px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -51,7 +52,7 @@ const LEVELS = [
   { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
 ];
 const START_LEVEL = 1;                 // set to 2-5 to practise a later level
-const VERSION = '1.5';                 // goes up with every change
+const VERSION = '1.6';                 // goes up with every change
 document.getElementById('version').textContent = 'v' + VERSION;
 const FIRE_RATE = 0.75;                // all enemy fire: 1 = full, 0.75 = a quarter less
 
@@ -683,6 +684,21 @@ track.addEventListener('pointermove', e => { if (track.hasPointerCapture(e.point
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(type, () => setSteer(0));
 track.addEventListener('pointerup', startAudio);
 track.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- CHEAT: hold the version number for 3 seconds for an extra life ----------
+const badge = document.getElementById('version');
+let cheatTimer;
+badge.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  startAudio();
+  clearTimeout(cheatTimer);
+  cheatTimer = setTimeout(() => {
+    if (lives > 0 && !won) { lives += 1; SOUNDS.tada(); }
+  }, 3000);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave'])   // let go early and nothing happens
+  badge.addEventListener(type, () => clearTimeout(cheatTimer));
+badge.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- TOUCH BUTTONS: holding one works like holding its key ----------
 for (const button of document.querySelectorAll('#controls button[data-key]')) {
