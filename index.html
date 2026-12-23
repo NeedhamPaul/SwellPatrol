@@ -15,7 +15,8 @@
   #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center;
     padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
   #controls > * { opacity: 0.65; }
-  #controls #mute { position: fixed; top: 8px; right: 8px; height: 44px; min-width: 48px; }
+  #version { position: fixed; top: 6px; right: 10px; font-size: 13px; opacity: 0.7; }
+  #controls #mute { position: fixed; top: 28px; right: 8px; height: 44px; min-width: 48px; }
   #controls button { font-size: 24px; min-width: 56px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #controls button[data-key=" "] { background: #c94f3d; width: 92px; height: 92px; border-radius: 50%; }
@@ -23,6 +24,7 @@
 </head>
 <body>
 <canvas id="game" width="640" height="400"></canvas>
+<div id="version"></div>
 <div id="controls">
   <div id="steer" aria-label="Steering switch"><span>&#9664;</span><span>&#9654;</span><div id="knob"></div></div>
   <button id="mute" aria-label="Sound on or off">&#128266;</button>
@@ -49,6 +51,8 @@ const LEVELS = [
   { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
 ];
 const START_LEVEL = 1;                 // set to 2-5 to practise a later level
+const VERSION = '1.1';                 // goes up with every change
+document.getElementById('version').textContent = 'v' + VERSION;
 const FIRE_RATE = 0.75;                // all enemy fire: 1 = full, 0.75 = a quarter less
 
 // ---------- THE GAME'S MEMORY ----------
@@ -66,11 +70,11 @@ let offset = 0;                        // how far down the action is drawn
 function fitScreen() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   // The last limit always leaves room for the enemies above the sea.
-  scale = Math.min(w / 640, h / 440, (h - 100) / 338);
+  scale = Math.min(w / 640, h / 440, (h - 40) / 470);
   canvas.width = Math.round(Math.min(1400, w / scale));
   canvas.height = Math.round(h / scale);
-  // Sit the sea low, just high enough to keep the boat clear of the buttons.
-  offset = canvas.height - 318 - 100 / scale;
+  // Sit the sea low, leaving room for the deepest trough.
+  offset = canvas.height - 450 - 40 / scale;
 }
 fitScreen();
 addEventListener('resize', fitScreen);
@@ -240,10 +244,11 @@ function restart() {
   startLevel(START_LEVEL - 1);
 }
 
+const SEA = 360;                       // the middle height of the waves
 // The height of the sea at position x and time t: two waves added together.
 function seaY(x, t) {
-  return 300 + Math.sin(x * 0.011 + t * 1.6) * 40
-             + Math.sin(x * 0.025 - t * 2.3) * 5;
+  return SEA + Math.sin(x * 0.011 + t * 1.6) * 80
+             + Math.sin(x * 0.025 - t * 2.3) * 10;
 }
 
 const rand = (low, high) => low + Math.random() * (high - low);
@@ -334,7 +339,7 @@ function hurtBoat() {
 }
 
 // ---------- SEA CREATURES: a shark near the surface and a moray eel in the deep ----------
-const SHARK_Y = 340;                   // how deep the shark swims; its fin reaches 322
+const SHARK_Y = 439;                   // the shark swims deep: only the bottom of a trough is dangerous
 let shark, sharkTimer, eel, eelTimer;
 
 function resetCreatures() {
@@ -357,7 +362,7 @@ function updateCreatures(dt, t) {
   } else {
     shark.x += shark.dir * (110 + level * 18) * dt;
     // It only reaches the boat when the boat is down in a trough.
-    if (Math.abs(shark.x - boat.x) < 40 && seaY(boat.x, t) + 6 > SHARK_Y - 18) hurtBoat();
+    if (Math.abs(shark.x - boat.x) < 32 && seaY(boat.x, t) + 6 > SHARK_Y - 18) hurtBoat();
     if (shark.x < -70 || shark.x > canvas.width + 70) {
       shark = null;
       sharkTimer = rand(7, 12) - level;
@@ -365,7 +370,7 @@ function updateCreatures(dt, t) {
   }
 
   // The eel: swims about, shivers, lurches up at the boat, then sinks back.
-  const deep = 385;
+  const deep = 475;
   if (!eel) {
     eelTimer -= dt;
     if (eelTimer <= 0) {
@@ -386,7 +391,7 @@ function updateCreatures(dt, t) {
     if (eel.time <= 0) {
       eel.mode = 'lunge';
       eel.vx = Math.max(-150, Math.min(150, (boat.x - eel.x) * 1.6));
-      eel.vy = -330 - level * 15;
+      eel.vy = -390 - level * 15;
       SOUNDS.splash();
     }
   } else {
