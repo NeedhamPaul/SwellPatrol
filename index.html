@@ -39,7 +39,7 @@ const ctx = canvas.getContext('2d');
 // max    = most enemies on screen at once
 // speed  = how fast they fly
 // wobble = how often they change their mind (0 = never; bigger = less predictable)
-// fire   = seconds between attacks when the screen is full (smaller = harder).
+// fire   = seconds between attacks when half a screenful is left (smaller = harder).
 //          Each enemy has its own timer, so fewer enemies means fewer attacks.
 const LEVELS = [
   { name: 'Sky Jellies',     kind: 'jelly',  goal: 8,  max: 4, speed: 60,  wobble: 0,   fire: 1.3 },
@@ -259,7 +259,7 @@ function spawnEnemy(L) {
     speed: L.speed * rand(0.8, 1.2),
     phase: rand(0, 6),                 // so they don't move in step
     mode: 'fly',                       // gulls switch to 'dive' and 'climb'
-    fireTimer: L.fire * L.max * rand(0.3, 1),   // this enemy's own reload
+    fireTimer: L.fire * L.max / 2 * rand(0.3, 1),   // this enemy's own reload
     vx: 0, vy: 0
   });
 }
@@ -487,7 +487,7 @@ function update(dt, t) {
     if (e.fireTimer <= 0 && e.x > 0 && e.x < canvas.width && e.mode === 'fly') {
       attack(e, t);
       SOUNDS[e.kind]();
-      e.fireTimer = L.fire * L.max * rand(0.7, 1.3);
+      e.fireTimer = L.fire * L.max / 2 * rand(0.7, 1.3);
     }
   }
 
