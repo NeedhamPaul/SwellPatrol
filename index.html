@@ -66,11 +66,11 @@ let offset = 0;                        // how far down the action is drawn
 function fitScreen() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   // The last limit always leaves room for the enemies above the sea.
-  scale = Math.min(w / 640, h / 440, (h - 100) / 320);
+  scale = Math.min(w / 640, h / 440, (h - 100) / 338);
   canvas.width = Math.round(Math.min(1400, w / scale));
   canvas.height = Math.round(h / scale);
   // Sit the sea low, just high enough to keep the boat clear of the buttons.
-  offset = canvas.height - 300 - 100 / scale;
+  offset = canvas.height - 318 - 100 / scale;
 }
 fitScreen();
 addEventListener('resize', fitScreen);
@@ -242,7 +242,7 @@ function restart() {
 
 // The height of the sea at position x and time t: two waves added together.
 function seaY(x, t) {
-  return 300 + Math.sin(x * 0.011 + t * 1.6) * 22
+  return 300 + Math.sin(x * 0.011 + t * 1.6) * 40
              + Math.sin(x * 0.025 - t * 2.3) * 5;
 }
 
@@ -334,7 +334,7 @@ function hurtBoat() {
 }
 
 // ---------- SEA CREATURES: a shark near the surface and a moray eel in the deep ----------
-const SHARK_Y = 324;                   // how deep the shark swims; its fin reaches 306
+const SHARK_Y = 340;                   // how deep the shark swims; its fin reaches 322
 let shark, sharkTimer, eel, eelTimer;
 
 function resetCreatures() {
