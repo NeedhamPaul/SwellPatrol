@@ -51,7 +51,7 @@ const LEVELS = [
   { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
 ];
 const START_LEVEL = 1;                 // set to 2-5 to practise a later level
-const VERSION = '1.1';                 // goes up with every change
+const VERSION = '1.2';                 // goes up with every change
 document.getElementById('version').textContent = 'v' + VERSION;
 const FIRE_RATE = 0.75;                // all enemy fire: 1 = full, 0.75 = a quarter less
 
@@ -315,7 +315,11 @@ function attack(e, t) {
     bullets.push({ x: e.x, y: e.y + 12, vx, vy, gravity, colour });
 
   if (e.kind === 'jelly') shoot(0, 140, 0, '#9dff7a');                       // straight drop
-  if (e.kind === 'kite')  shoot(Math.cos(aim) * 170, Math.sin(aim) * 170, 0, '#ffffff');  // aimed dart
+  if (e.kind === 'kite') {                                                   // aimed dart, at most 30 degrees from vertical
+    const limit = Math.PI / 6;
+    const a = Math.max(Math.PI / 2 - limit, Math.min(Math.PI / 2 + limit, aim));
+    shoot(Math.cos(a) * 170, Math.sin(a) * 170, 0, '#ffffff');
+  }
   if (e.kind === 'puffer') {                                                 // three-way spread
     for (const a of [-0.4, 0, 0.4]) shoot(Math.sin(a) * 160, Math.cos(a) * 160, 0, '#ffb347');
   }
