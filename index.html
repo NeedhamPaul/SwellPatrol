@@ -51,7 +51,7 @@ const LEVELS = [
   { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
 ];
 const START_LEVEL = 1;                 // set to 2-5 to practise a later level
-const VERSION = '1.4';                 // goes up with every change
+const VERSION = '1.5';                 // goes up with every change
 document.getElementById('version').textContent = 'v' + VERSION;
 const FIRE_RATE = 0.75;                // all enemy fire: 1 = full, 0.75 = a quarter less
 
@@ -207,6 +207,11 @@ const SOUNDS = {
   squid:  () => tone('square', 260, 70, 0.25, 0.1),
   shark:  () => { tone('sawtooth', 90, 80, 0.3, 0.3); tone('sawtooth', 96, 85, 0.3, 0.3, 0.4); },
   eel:    () => tone('sine', 90, 240, 0.7, 0.3),
+  // "Ta-da!": a short chord, then a long bright one (after the new-level tune).
+  tada:   () => {
+    for (const n of [392, 494]) tone('sawtooth', n, n, 0.15, 0.15, 0.55);
+    for (const n of [523, 659, 784, 1047]) tone('sawtooth', n, n, 1.1, 0.15, 0.75);
+  },
   level:  () => tune([392, 523, 659], 0.14),
   over:   () => sadTrombone(),
   win:    () => tune([523, 659, 784, 659, 784, 1047], 0.16)
@@ -521,7 +526,13 @@ function update(dt, t) {
   // Level finished?
   if (kills >= L.goal && lives > 0) {
     if (level === LEVELS.length - 1) { won = true; SOUNDS.win(); }
-    else startLevel(level + 1);
+    else {
+      startLevel(level + 1);
+      if (level === 3) {               // level 3 cleared: a bonus life
+        lives += 1;
+        SOUNDS.tada();
+      }
+    }
   }
 }
 
@@ -643,7 +654,7 @@ function draw(t) {
 
   if (lives <= 0) message('Game over', 'Press Enter or tap here to play again');
   else if (won) message('You won!', 'All five levels cleared. Press Enter or tap here');
-  else if (bannerTime > 0) message('Level ' + (level + 1), L.name);
+  else if (bannerTime > 0) message('Level ' + (level + 1), level === 3 ? L.name + ' - bonus life!' : L.name);
 }
 
 // ---------- THE GAME LOOP: update, then draw, about 60 times a second ----------
