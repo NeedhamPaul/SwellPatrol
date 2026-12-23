@@ -2,22 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Swell Patrol</title>
 <style>
-  body { margin: 0; background: #0b1020; color: #e8f1ff; font-family: system-ui, sans-serif; text-align: center; }
-  canvas { box-sizing: border-box; max-width: 100%; max-height: calc(100vh - 112px); max-height: calc(100dvh - 112px); border: 2px solid #3a4a6b; margin-top: 8px; }
+  body { margin: 0; overflow: hidden; background: #0b1020; color: #e8f1ff; font-family: system-ui, sans-serif; text-align: center; }
+  canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; touch-action: none; }
   #steer { position: relative; width: 160px; height: 64px; border-radius: 32px; background: #24304a; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 22px; line-height: 64px; display: flex; justify-content: space-between; }
   #steer span { width: 60px; }
   #knob { position: absolute; top: 4px; left: 52px; width: 56px; height: 56px; border-radius: 50%; background: #e8f1ff; opacity: 0.85; transition: left 0.08s; }
-  @media (max-height: 500px) { p { display: none; } }
   #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center;
     padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
-  body { padding-bottom: 100px; }
-  #mute { opacity: 0.7; }
+  #controls > * { opacity: 0.65; }
   #controls button { font-size: 24px; min-width: 56px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  #controls button[data-key=" "] { background: #c94f3d; min-width: 110px; height: 80px; }
+  #controls button[data-key=" "] { background: #c94f3d; width: 92px; height: 92px; border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -27,7 +27,6 @@
   <button id="mute" aria-label="Sound on or off">&#128266;</button>
   <button data-key=" ">FIRE</button>
 </div>
-<p>Hold the joystick left or right to steer, and hold FIRE, or use the arrow keys and space bar. Press M to mute.</p>
 
 <script>
 // The canvas is the drawing surface; "ctx" is the pen we draw with.
@@ -58,13 +57,19 @@ function setSteer(direction) {
   document.getElementById('knob').style.left = (52 + direction * 52) + 'px';
 }
 
-// Make the sea as wide as the screen allows: from 640 up to 960.
-function fitWidth() {
-  const shape = innerWidth / Math.max(1, innerHeight - 100);
-  canvas.width = Math.round(Math.max(640, Math.min(960, 400 * shape)));
+// Make the drawing area the same shape as the screen.
+let scale = 1;                         // screen pixels per game unit
+let offset = 0;                        // how far down the action is drawn
+function fitScreen() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  scale = Math.min(w / 640, h / 440);
+  canvas.width = Math.round(Math.min(1100, w / scale));
+  canvas.height = Math.round(h / scale);
+  // Keep the sea high enough that the buttons don't cover the boat.
+  offset = canvas.height - 300 - Math.max(140, 135 / scale);
 }
-fitWidth();
-addEventListener('resize', fitWidth);
+fitScreen();
+addEventListener('resize', fitScreen);
 const keys = {};                       // which keys are held down right now
 const shots = [];                      // your shells
 const enemies = [];
@@ -340,7 +345,7 @@ function update(dt, t) {
   }
   for (let i = shots.length - 1; i >= 0; i--) {
     shots[i].y -= 420 * dt;
-    if (shots[i].y < -10) shots.splice(i, 1);
+    if (shots[i].y < -offset - 10) shots.splice(i, 1);
   }
 
   if (bannerTime > 0) { bannerTime -= dt; return; }   // no enemies during the title
@@ -481,25 +486,28 @@ function drawBoat(t) {
 function drawSea(t) {
   ctx.fillStyle = '#1f6fa8';
   ctx.beginPath();
-  ctx.moveTo(0, canvas.height);
+  ctx.moveTo(0, canvas.height - offset);
   for (let x = 0; x <= canvas.width; x += 4) ctx.lineTo(x, seaY(x, t));
-  ctx.lineTo(canvas.width, canvas.height);
+  ctx.lineTo(canvas.width, canvas.height - offset);
   ctx.fill();
 }
 
 function message(big, small) {
   ctx.fillStyle = '#e8f1ff';
   ctx.textAlign = 'center';
-  ctx.font = '34px system-ui, sans-serif';
-  ctx.fillText(big, canvas.width / 2, 180);
-  ctx.font = '18px system-ui, sans-serif';
-  ctx.fillText(small, canvas.width / 2, 214);
+  const k = Math.max(1, 0.8 / scale), y = canvas.height * 0.4 - offset;   // bigger text on small screens
+  ctx.font = 34 * k + 'px system-ui, sans-serif';
+  ctx.fillText(big, canvas.width / 2, y);
+  ctx.font = 18 * k + 'px system-ui, sans-serif';
+  ctx.fillText(small, canvas.width / 2, y + 34 * k);
   ctx.textAlign = 'left';
 }
 
 function draw(t) {
   const L = LEVELS[level];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(0, offset);
   for (const e of enemies) drawEnemy(e, t);
   for (const b of bullets) circle(b.x, b.y, 4, b.colour);
   ctx.fillStyle = '#ffd166';
@@ -509,9 +517,10 @@ function draw(t) {
   drawSea(t);                          // drawn after, so the hull sits in the water
 
   ctx.fillStyle = '#e8f1ff';
-  ctx.font = '18px system-ui, sans-serif';
+  const size = Math.max(18, 13 / scale);
+  ctx.font = size + 'px system-ui, sans-serif';
   ctx.fillText('Level ' + (level + 1) + '    Score: ' + score + '    Lives: ' + lives +
-               '    Left: ' + Math.max(0, L.goal - kills), 12, 24);
+               '    Left: ' + Math.max(0, L.goal - kills), 12, size + 8 - offset);
 
   if (lives <= 0) message('Game over', 'Press Enter or tap here to play again');
   else if (won) message('You won!', 'All five levels cleared. Press Enter or tap here');
