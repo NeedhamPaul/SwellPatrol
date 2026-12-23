@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Swell Patrol</title>
+<style>
+  body { margin: 0; background: #0b1020; color: #e8f1ff; font-family: system-ui, sans-serif; text-align: center; }
+  canvas { max-width: 100%; border: 2px solid #3a4a6b; margin-top: 16px; }
+</style>
+</head>
+<body>
+<canvas id="game" width="640" height="400"></canvas>
+<p>Steer with the left and right arrow keys. Shoot with the space bar. Press M to mute.</p>
+
+<script>
+// The canvas is the drawing surface; "ctx" is the pen we draw with.
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// ---------- LEVEL SETTINGS: change these numbers to tune the game ----------
+// goal   = enemies to shoot to finish the level
+// max    = most enemies on screen at once
+// speed  = how fast they fly
+// wobble = how often they change their mind (0 = never; bigger = less predictable)
+// fire   = seconds between attacks (smaller = harder)
+const LEVELS = [
+  { name: 'Sky Jellies',     kind: 'jelly',  goal: 8,  max: 4, speed: 60,  wobble: 0,   fire: 1.3 },
+  { name: 'Paper Kites',     kind: 'kite',   goal: 10, max: 4, speed: 80,  wobble: 0.2, fire: 1.3 },
+  { name: 'Puffer Lanterns', kind: 'puffer', goal: 12, max: 4, speed: 95,  wobble: 0.4, fire: 1.6 },
+  { name: 'Tin Gulls',       kind: 'gull',   goal: 14, max: 5, speed: 115, wobble: 0.6, fire: 1.4 },
+  { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
+];
+const START_LEVEL = 1;                 // set to 2-5 to practise a later level
+
+// ---------- THE GAME'S MEMORY ----------
+const boat = { x: 320, speed: 220 };   // speed is in pixels per second
+const keys = {};                       // which keys are held down right now
+const shots = [];                      // your shells
+const enemies = [];
+const bullets = [];                    // everything the enemies fire
+let level, kills, lives, score, reload, spawnTimer, fireTimer, safeTime, bannerTime, won;
+
+// ---------- SOUNDS: made by the computer as it plays, so there are no sound files ----------
+let audio, speaker;                    // "speaker" is the master volume knob
+let muted = false;
+
+// Browsers only allow sound after you press a key, so this runs on the first key press.
+function startAudio() {
+  if (audio) { audio.resume(); return; }
+  audio = new AudioContext();
+  speaker = audio.createGain();
+  speaker.gain.value = muted ? 0 : 1;
+  speaker.connect(audio.destination);
+
+  // The sea: looping soft hiss that swells and fades.
+  const hiss = noiseSource(2);
+  hiss.loop = true;
+  const soften = audio.createBiquadFilter();
+  soften.frequency.value = 400;
+  const volume = audio.createGain();
+  volume.gain.value = 0.06;
+  const swell = audio.createOscillator();
+  const depth = audio.createGain();
+  swell.frequency.value = 0.2;
+  depth.gain.value = 0.035;
+  swell.connect(depth).connect(volume.gain);
+  hiss.connect(soften).connect(volume).connect(speaker);
+  hiss.start();
+  swell.start();
+}
+
+function noiseSource(seconds) {
+  const buffer = audio.createBuffer(1, audio.sampleRate * seconds, audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  return source;
+}
+
+// A note that slides from one pitch to another while fading out.
+function tone(wave, from, to, seconds, loudness, delay = 0) {
+  if (!audio) return;
+  const start = audio.currentTime + delay;
+  const note = audio.createOscillator();
+  const volume = audio.createGain();
+  note.type = wave;
+  note.frequency.setValueAtTime(from, start);
+  note.frequency.exponentialRampToValueAtTime(to, start + seconds);
+  volume.gain.setValueAtTime(loudness, start);
+  volume.gain.exponentialRampToValueAtTime(0.001, start + seconds);
+  note.connect(volume).connect(speaker);
+  note.start(start);
+  note.stop(start + seconds);
+}
+
+// A burst of noise, for booms and splashes.
+function burst(seconds, pitch, loudness) {
+  if (!audio) return;
+  const source = noiseSource(seconds);
+  const filter = audio.createBiquadFilter();
+  const volume = audio.createGain();
+  filter.frequency.value = pitch;
+  volume.gain.setValueAtTime(loudness, audio.currentTime);
+  volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + seconds);
+  source.connect(filter).connect(volume).connect(speaker);
+  source.start();
+}
+
+const tune = (notes, gap) => notes.forEach((n, i) => tone('triangle', n, n, gap * 1.4, 0.2, i * gap));
+
+// "Wah, wah, wah, waaaah": four falling notes, the last one long and wobbly.
+function sadTrombone() {
+  if (!audio) return;
+  const notes = [233, 220, 208, 196];              // each a half step lower
+  let start = audio.currentTime + 0.4;             // let the hit sound finish first
+  notes.forEach((pitch, i) => {
+    const long = i === notes.length - 1;
+    const seconds = long ? 1.6 : 0.45;
+    const horn = audio.createOscillator();
+    const mute = audio.createBiquadFilter();       // opening and closing makes the "wah"
+    const volume = audio.createGain();
+    horn.type = 'sawtooth';                        // buzzy, like brass
+    horn.frequency.setValueAtTime(pitch, start);
+
+    mute.Q.value = 4;
+    mute.frequency.setValueAtTime(300, start);
+    mute.frequency.linearRampToValueAtTime(1400, start + 0.15);
+    mute.frequency.linearRampToValueAtTime(500, start + seconds);
+
+    volume.gain.setValueAtTime(0.001, start);
+    volume.gain.exponentialRampToValueAtTime(0.7, start + 0.05);    // loudness
+    volume.gain.setValueAtTime(0.7, start + seconds * 0.7);
+    volume.gain.exponentialRampToValueAtTime(0.001, start + seconds);
+
+    if (long) {                                    // droop and wobble at the end
+      horn.frequency.linearRampToValueAtTime(pitch * 0.9, start + seconds);
+      const wobble = audio.createOscillator();
+      const depth = audio.createGain();
+      wobble.frequency.value = 6;
+      depth.gain.value = 6;
+      wobble.connect(depth).connect(horn.frequency);
+      wobble.start(start + 0.3);
+      wobble.stop(start + seconds);
+    }
+
+    horn.connect(mute).connect(volume).connect(speaker);
+    horn.start(start);
+    horn.stop(start + seconds);
+    start += seconds + 0.05;
+  });
+}
+
+const SOUNDS = {
+  shoot:  () => { tone('square', 500, 120, 0.12, 0.08); burst(0.08, 1500, 0.15); },
+  pop:    () => { tone('sine', 900, 200, 0.15, 0.25); burst(0.15, 3000, 0.2); },
+  hurt:   () => { tone('sawtooth', 200, 50, 0.4, 0.25); burst(0.4, 600, 0.5); },
+  splash: () => burst(0.18, 900, 0.12),
+  jelly:  () => tone('sine', 420, 220, 0.2, 0.15),
+  kite:   () => tone('triangle', 1400, 700, 0.15, 0.1),
+  puffer: () => { tone('sine', 150, 300, 0.2, 0.25); burst(0.2, 1200, 0.15); },
+  gull:   () => { tone('sawtooth', 1500, 800, 0.25, 0.1); tone('sawtooth', 1300, 600, 0.25, 0.1, 0.18); },
+  squid:  () => tone('square', 260, 70, 0.25, 0.1),
+  level:  () => tune([392, 523, 659], 0.14),
+  over:   () => sadTrombone(),
+  win:    () => tune([523, 659, 784, 659, 784, 1047], 0.16)
+};
+
+addEventListener('keydown', e => {
+  startAudio();
+  if (e.key.toLowerCase() === 'm' && !e.repeat) {
+    muted = !muted;
+    speaker.gain.value = muted ? 0 : 1;
+  }
+  keys[e.key.toLowerCase()] = true;
+  if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();   // stop the page scrolling
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function startLevel(n) {
+  level = n;
+  kills = 0;
+  shots.length = enemies.length = bullets.length = 0;
+  spawnTimer = 0.5;
+  fireTimer = 1.5;
+  bannerTime = 2.5;                    // pause to show the level's name
+  SOUNDS.level();
+}
+
+function restart() {
+  lives = 3;
+  score = 0;
+  reload = 0;
+  safeTime = 0;
+  won = false;
+  boat.x = 320;
+  startLevel(START_LEVEL - 1);
+}
+
+// The height of the sea at position x and time t: two waves added together.
+function seaY(x, t) {
+  return 300 + Math.sin(x * 0.018 + t * 1.6) * 22
+             + Math.sin(x * 0.041 - t * 2.3) * 8;
+}
+
+const rand = (low, high) => low + Math.random() * (high - low);
+
+// ---------- ENEMIES ----------
+function spawnEnemy(L) {
+  const fromLeft = Math.random() < 0.5;
+  const y = rand(50, 170);
+  enemies.push({
+    x: fromLeft ? -20 : canvas.width + 20,
+    y: y,
+    baseY: y,
+    dir: fromLeft ? 1 : -1,
+    speed: L.speed * rand(0.8, 1.2),
+    phase: rand(0, 6),                 // so they don't move in step
+    mode: 'fly',                       // gulls switch to 'dive' and 'climb'
+    vx: 0, vy: 0
+  });
+}
+
+// Each kind of enemy moves in its own way.
+function moveEnemy(e, L, dt, t) {
+  if (e.mode === 'dive') {
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    if (e.y >= seaY(e.x, t) - 10) e.mode = 'climb';
+    return;
+  }
+  if (e.mode === 'climb') {
+    e.x += e.speed * e.dir * dt;
+    e.y -= 160 * dt;
+    if (e.y <= e.baseY) e.mode = 'fly';
+    return;
+  }
+
+  // Sometimes turn around or pick a new height.
+  if (Math.random() < L.wobble * dt) {
+    if (Math.random() < 0.5) e.dir *= -1;
+    else e.baseY = rand(50, 180);
+  }
+  // Turn back at the edges.
+  if (e.x < 20) e.dir = 1;
+  if (e.x > canvas.width - 20) e.dir = -1;
+  e.x += e.speed * e.dir * dt;
+
+  let offset = 0;
+  if (e.kind === 'jelly')  offset = Math.sin(t * 2 + e.phase) * 14;                          // gentle bob
+  if (e.kind === 'kite')   offset = (Math.asin(Math.sin(t * 3 + e.phase)) / 1.57) * 30;      // sharp zigzag
+  if (e.kind === 'puffer') {                                                                 // loops
+    offset = Math.sin(t * 3 + e.phase) * 32;
+    e.x += Math.cos(t * 3 + e.phase) * 70 * dt;
+  }
+  if (e.kind === 'gull')   offset = Math.sin(t * 4 + e.phase) * 8;
+  if (e.kind === 'squid')  offset = Math.sin(t * 5 + e.phase) * 20 + Math.sin(t * 2.2) * 15; // jittery
+  e.y += (e.baseY + offset - e.y) * Math.min(1, dt * 6);   // glide towards the target height
+}
+
+// Each kind of enemy attacks in its own way.
+function attack(e, t) {
+  const targetY = seaY(boat.x, t) - 8;
+  const aim = Math.atan2(targetY - e.y, boat.x - e.x);     // direction to your boat
+  const shoot = (vx, vy, gravity, colour) =>
+    bullets.push({ x: e.x, y: e.y + 12, vx, vy, gravity, colour });
+
+  if (e.kind === 'jelly') shoot(0, 140, 0, '#9dff7a');                       // straight drop
+  if (e.kind === 'kite')  shoot(Math.cos(aim) * 170, Math.sin(aim) * 170, 0, '#ffffff');  // aimed dart
+  if (e.kind === 'puffer') {                                                 // three-way spread
+    for (const a of [-0.4, 0, 0.4]) shoot(Math.sin(a) * 160, Math.cos(a) * 160, 0, '#ffb347');
+  }
+  if (e.kind === 'gull' && e.mode === 'fly') {                               // dive at the boat
+    e.mode = 'dive';
+    e.vx = Math.cos(aim) * 230;
+    e.vy = Math.sin(aim) * 230;
+  }
+  if (e.kind === 'squid') {                                                  // lobbed or fast ink
+    if (Math.random() < 0.5) shoot((boat.x - e.x) * 0.7 + rand(-50, 50), -120, 320, '#ff5c8a');
+    else shoot(Math.cos(aim + rand(-0.25, 0.25)) * 230, Math.sin(aim) * 230, 0, '#ff5c8a');
+  }
+}
+
+function hurtBoat() {
+  if (safeTime > 0) return;
+  lives -= 1;
+  safeTime = 1.5;                      // short protection after being hit
+  SOUNDS.hurt();
+  if (lives === 0) SOUNDS.over();
+}
+
+// ---------- THE RULES, run many times a second ----------
+function update(dt, t) {
+  const L = LEVELS[level];
+
+  if (keys.arrowleft) boat.x -= boat.speed * dt;
+  if (keys.arrowright) boat.x += boat.speed * dt;
+  boat.x = Math.max(30, Math.min(canvas.width - 30, boat.x));
+  safeTime -= dt;
+
+  // Your gun.
+  reload -= dt;
+  if (keys[' '] && reload <= 0) {
+    shots.push({ x: boat.x + 12, y: seaY(boat.x, t) - 26 });
+    reload = 0.6;                      // seconds between your shots
+    SOUNDS.shoot();
+  }
+  for (let i = shots.length - 1; i >= 0; i--) {
+    shots[i].y -= 420 * dt;
+    if (shots[i].y < -10) shots.splice(i, 1);
+  }
+
+  if (bannerTime > 0) { bannerTime -= dt; return; }   // no enemies during the title
+
+  // New enemies arrive.
+  spawnTimer -= dt;
+  if (spawnTimer <= 0 && enemies.length < Math.min(L.max, L.goal - kills)) {
+    spawnEnemy(L);
+    enemies[enemies.length - 1].kind = L.kind;
+    spawnTimer = 0.9;
+  }
+
+  // Move them, and check for hits.
+  const boatY = seaY(boat.x, t) - 8;
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    moveEnemy(e, L, dt, t);
+    const hit = shots.findIndex(s => Math.abs(s.x - e.x) < 18 && Math.abs(s.y - e.y) < 16);
+    if (hit !== -1) {
+      shots.splice(hit, 1);
+      enemies.splice(i, 1);
+      score += 10 * (level + 1);       // later levels are worth more
+      kills += 1;
+      SOUNDS.pop();
+    } else if (Math.abs(e.x - boat.x) < 34 && Math.abs(e.y - boatY) < 20) {
+      hurtBoat();                      // rammed by a diving gull
+    }
+  }
+
+  // One enemy attacks every so often.
+  fireTimer -= dt;
+  const ready = enemies.filter(e => e.x > 0 && e.x < canvas.width && e.mode === 'fly');
+  if (fireTimer <= 0 && ready.length > 0) {
+    const attacker = ready[Math.floor(Math.random() * ready.length)];
+    attack(attacker, t);
+    SOUNDS[attacker.kind]();
+    fireTimer = L.fire * rand(0.7, 1.3);
+  }
+
+  // Move enemy fire.
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.vy += b.gravity * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    if (Math.abs(b.x - boat.x) < 26 && Math.abs(b.y - boatY) < 16) {
+      bullets.splice(i, 1);
+      hurtBoat();
+    } else if (b.y > seaY(b.x, t) || b.x < -10 || b.x > canvas.width + 10) {
+      if (b.y > seaY(b.x, t)) SOUNDS.splash();
+      bullets.splice(i, 1);            // splashed or gone
+    }
+  }
+
+  // Level finished?
+  if (kills >= L.goal && lives > 0) {
+    if (level === LEVELS.length - 1) { won = true; SOUNDS.win(); }
+    else startLevel(level + 1);
+  }
+}
+
+// ---------- DRAWING ----------
+function circle(x, y, r, colour) {
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function shape(colour, points) {
+  ctx.fillStyle = colour;
+  ctx.beginPath();
+  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.closePath();
+  ctx.fill();
+}
+
+function line(colour, x1, y1, cx, cy, x2, y2) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.quadraticCurveTo(cx, cy, x2, y2);
+  ctx.stroke();
+}
+
+function drawEnemy(e, t) {
+  const { x, y } = e;
+  if (e.kind === 'jelly') {
+    ctx.fillStyle = '#e07be0';
+    ctx.beginPath();
+    ctx.arc(x, y, 16, Math.PI, 0);
+    ctx.fill();
+    for (const dx of [-10, 0, 10]) line('#e07be0', x + dx, y, x + dx + Math.sin(t * 6 + dx) * 6, y + 8, x + dx, y + 15);
+  }
+  if (e.kind === 'kite') {
+    shape('#59d9c2', [[x, y - 17], [x + 14, y], [x, y + 17], [x - 14, y]]);
+    line('#ffffff', x, y + 17, x + Math.sin(t * 8) * 10, y + 26, x, y + 34);
+  }
+  if (e.kind === 'puffer') {
+    for (let a = 0; a < 8; a++) {
+      const c = Math.cos(a * 0.785), s = Math.sin(a * 0.785);
+      line('#ffb347', x, y, x + c * 12, y + s * 12, x + c * 20, y + s * 20);
+    }
+    circle(x, y, 13, '#ff8c42');
+    circle(x, y, 5, '#fff3b0');
+  }
+  if (e.kind === 'gull') {
+    const flap = Math.sin(t * 12 + e.phase) * 9;
+    shape('#c9d3e0', [[x, y - 2], [x - 24, y - flap], [x - 6, y + 7]]);
+    shape('#c9d3e0', [[x, y - 2], [x + 24, y - flap], [x + 6, y + 7]]);
+    circle(x, y + 2, 8, '#8795ab');
+    shape('#ffd166', [[x - 4, y + 7], [x + 4, y + 7], [x, y + 15]]);
+  }
+  if (e.kind === 'squid') {
+    shape('#8b6cff', [[x, y - 20], [x + 14, y + 4], [x - 14, y + 4]]);
+    for (const dx of [-10, -3, 4, 11]) line('#8b6cff', x + dx, y + 3, x + dx + Math.sin(t * 10 + dx) * 8, y + 11, x + dx, y + 20);
+  }
+  circle(x - 4, y - 3, 2.5, '#0b1020');           // eyes
+  circle(x + 4, y - 3, 2.5, '#0b1020');
+}
+
+function drawBoat(t) {
+  const y = seaY(boat.x, t);
+  const tilt = Math.atan2(seaY(boat.x + 20, t) - seaY(boat.x - 20, t), 40);
+
+  ctx.save();
+  ctx.translate(boat.x, y);
+  ctx.rotate(tilt);                    // lean with the slope of the wave
+  shape('#c94f3d', [[-28, -10], [30, -10], [18, 6], [-22, 6]]);   // hull
+  ctx.fillStyle = '#f2e9d8';           // cabin
+  ctx.fillRect(-12, -22, 18, 12);
+  ctx.fillStyle = '#ffd166';           // gun, pointing up
+  ctx.fillRect(10, -26, 4, 16);
+  ctx.restore();
+}
+
+function drawSea(t) {
+  ctx.fillStyle = '#1f6fa8';
+  ctx.beginPath();
+  ctx.moveTo(0, canvas.height);
+  for (let x = 0; x <= canvas.width; x += 4) ctx.lineTo(x, seaY(x, t));
+  ctx.lineTo(canvas.width, canvas.height);
+  ctx.fill();
+}
+
+function message(big, small) {
+  ctx.fillStyle = '#e8f1ff';
+  ctx.textAlign = 'center';
+  ctx.font = '34px system-ui, sans-serif';
+  ctx.fillText(big, canvas.width / 2, 180);
+  ctx.font = '18px system-ui, sans-serif';
+  ctx.fillText(small, canvas.width / 2, 214);
+  ctx.textAlign = 'left';
+}
+
+function draw(t) {
+  const L = LEVELS[level];
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const e of enemies) drawEnemy(e, t);
+  for (const b of bullets) circle(b.x, b.y, 4, b.colour);
+  ctx.fillStyle = '#ffd166';
+  for (const s of shots) ctx.fillRect(s.x - 2, s.y - 10, 4, 10);
+  // The boat blinks while it is protected after a hit.
+  if (safeTime <= 0 || Math.floor(t * 10) % 2 === 0) drawBoat(t);
+  drawSea(t);                          // drawn after, so the hull sits in the water
+
+  ctx.fillStyle = '#e8f1ff';
+  ctx.font = '18px system-ui, sans-serif';
+  ctx.fillText('Level ' + (level + 1) + '    Score: ' + score + '    Lives: ' + lives +
+               '    Left: ' + Math.max(0, L.goal - kills), 12, 24);
+
+  if (lives <= 0) message('Game over', 'Press Enter to play again');
+  else if (won) message('You won!', 'All five levels cleared. Press Enter to play again');
+  else if (bannerTime > 0) message('Level ' + (level + 1), L.name);
+}
+
+// ---------- THE GAME LOOP: update, then draw, about 60 times a second ----------
+let last = 0;
+function frame(ms) {
+  const t = ms / 1000;
+  const dt = Math.min(t - last, 0.05); // time since the last picture
+  last = t;
+
+  if (lives > 0 && !won) update(dt, t);
+  else if (keys.enter) restart();
+  draw(t);
+  requestAnimationFrame(frame);
+}
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
