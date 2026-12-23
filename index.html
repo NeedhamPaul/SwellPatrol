@@ -49,6 +49,7 @@ const LEVELS = [
   { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
 ];
 const START_LEVEL = 1;                 // set to 2-5 to practise a later level
+const FIRE_RATE = 0.75;                // all enemy fire: 1 = full, 0.75 = a quarter less
 
 // ---------- THE GAME'S MEMORY ----------
 const boat = { x: 320, speed: 240 };   // speed is in pixels per second
@@ -241,8 +242,8 @@ function restart() {
 
 // The height of the sea at position x and time t: two waves added together.
 function seaY(x, t) {
-  return 300 + Math.sin(x * 0.018 + t * 1.6) * 22
-             + Math.sin(x * 0.041 - t * 2.3) * 8;
+  return 300 + Math.sin(x * 0.011 + t * 1.6) * 22
+             + Math.sin(x * 0.025 - t * 2.3) * 5;
 }
 
 const rand = (low, high) => low + Math.random() * (high - low);
@@ -259,7 +260,7 @@ function spawnEnemy(L) {
     speed: L.speed * rand(0.8, 1.2),
     phase: rand(0, 6),                 // so they don't move in step
     mode: 'fly',                       // gulls switch to 'dive' and 'climb'
-    fireTimer: L.fire * L.max / 2 * rand(0.3, 1),   // this enemy's own reload
+    fireTimer: L.fire / FIRE_RATE * L.max / 2 * rand(0.3, 1),   // this enemy's own reload
     vx: 0, vy: 0
   });
 }
@@ -487,7 +488,7 @@ function update(dt, t) {
     if (e.fireTimer <= 0 && e.x > 0 && e.x < canvas.width && e.mode === 'fly') {
       attack(e, t);
       SOUNDS[e.kind]();
-      e.fireTimer = L.fire * L.max / 2 * rand(0.7, 1.3);
+      e.fireTimer = L.fire / FIRE_RATE * L.max / 2 * rand(0.7, 1.3);
     }
   }
 
