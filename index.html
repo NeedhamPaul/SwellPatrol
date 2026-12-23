@@ -6,25 +6,28 @@
 <title>Swell Patrol</title>
 <style>
   body { margin: 0; background: #0b1020; color: #e8f1ff; font-family: system-ui, sans-serif; text-align: center; }
-  canvas { box-sizing: border-box; max-width: 100%; max-height: calc(100vh - 100px); border: 2px solid #3a4a6b; margin-top: 8px; }
-  #steer { position: relative; width: 180px; height: 64px; border-radius: 32px; background: #24304a; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 22px; line-height: 64px; display: flex; justify-content: space-between; }
+  canvas { box-sizing: border-box; max-width: 100%; max-height: calc(100vh - 112px); max-height: calc(100dvh - 112px); border: 2px solid #3a4a6b; margin-top: 8px; }
+  #steer { position: relative; width: 160px; height: 64px; border-radius: 32px; background: #24304a; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 22px; line-height: 64px; display: flex; justify-content: space-between; }
   #steer span { width: 60px; }
-  #knob { position: absolute; top: 4px; left: 62px; width: 56px; height: 56px; border-radius: 50%; background: #e8f1ff; opacity: 0.85; transition: left 0.1s; }
+  #knob { position: absolute; top: 4px; left: 52px; width: 56px; height: 56px; border-radius: 50%; background: #e8f1ff; opacity: 0.85; transition: left 0.08s; }
   @media (max-height: 500px) { p { display: none; } }
-  #controls { display: flex; justify-content: center; gap: 12px; padding: 8px; }
-  #controls button { font-size: 24px; min-width: 72px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
+  #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+  body { padding-bottom: 100px; }
+  #mute { opacity: 0.7; }
+  #controls button { font-size: 24px; min-width: 56px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  #controls button[data-key=" "] { background: #c94f3d; min-width: 110px; }
+  #controls button[data-key=" "] { background: #c94f3d; min-width: 110px; height: 80px; }
 </style>
 </head>
 <body>
 <canvas id="game" width="640" height="400"></canvas>
 <div id="controls">
   <div id="steer" aria-label="Steering switch"><span>&#9664;</span><span>&#9654;</span><div id="knob"></div></div>
-  <button data-key=" ">FIRE</button>
   <button id="mute" aria-label="Sound on or off">&#128266;</button>
+  <button data-key=" ">FIRE</button>
 </div>
-<p>Slide the switch to steer and hold FIRE, or use the arrow keys and space bar. Press M to mute.</p>
+<p>Hold the joystick left or right to steer, and hold FIRE, or use the arrow keys and space bar. Press M to mute.</p>
 
 <script>
 // The canvas is the drawing surface; "ctx" is the pen we draw with.
@@ -48,11 +51,11 @@ const START_LEVEL = 1;                 // set to 2-5 to practise a later level
 
 // ---------- THE GAME'S MEMORY ----------
 const boat = { x: 320, speed: 240 };   // speed is in pixels per second
-let steer = 0;                         // the switch: -1 left, 0 stop, 1 right
+let steer = 0;                         // the joystick: -1 left, 0 stop, 1 right
 
 function setSteer(direction) {
   steer = direction;
-  document.getElementById('knob').style.left = (62 + direction * 58) + 'px';
+  document.getElementById('knob').style.left = (52 + direction * 52) + 'px';
 }
 
 // Make the sea as wide as the screen allows: from 640 up to 960.
@@ -527,15 +530,20 @@ function frame(ms) {
   draw(t);
   requestAnimationFrame(frame);
 }
-// ---------- STEERING SWITCH: tap or slide; it stays where you leave it ----------
+// ---------- JOYSTICK: moves the boat only while held; springs back when let go ----------
 const track = document.getElementById('steer');
 function slide(e) {
   const box = track.getBoundingClientRect();
   const part = (e.clientX - box.left) / box.width;
   setSteer(part < 0.38 ? -1 : part > 0.62 ? 1 : 0);
+  // The knob follows your finger.
+  document.getElementById('knob').style.left = Math.max(0, Math.min(104, e.clientX - box.left - 28)) + 'px';
 }
 track.addEventListener('pointerdown', e => { e.preventDefault(); startAudio(); track.setPointerCapture(e.pointerId); slide(e); });
 track.addEventListener('pointermove', e => { if (track.hasPointerCapture(e.pointerId)) slide(e); });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(type, () => setSteer(0));
+track.addEventListener('pointerup', startAudio);
+track.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- TOUCH BUTTONS: holding one works like holding its key ----------
 for (const button of document.querySelectorAll('#controls button[data-key]')) {
