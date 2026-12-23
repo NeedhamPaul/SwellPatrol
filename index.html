@@ -8,13 +8,14 @@
 <title>Swell Patrol</title>
 <style>
   body { margin: 0; overflow: hidden; background: #0b1020; color: #e8f1ff; font-family: system-ui, sans-serif; text-align: center; }
-  canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; touch-action: none; }
+  canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; height: 100dvh; object-fit: contain; touch-action: none; }
   #steer { position: relative; width: 160px; height: 64px; border-radius: 32px; background: #24304a; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 22px; line-height: 64px; display: flex; justify-content: space-between; }
   #steer span { width: 60px; }
   #knob { position: absolute; top: 4px; left: 52px; width: 56px; height: 56px; border-radius: 50%; background: #e8f1ff; opacity: 0.85; transition: left 0.08s; }
   #controls { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center;
     padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
   #controls > * { opacity: 0.65; }
+  #controls #mute { position: fixed; top: 8px; right: 8px; height: 44px; min-width: 48px; }
   #controls button { font-size: 24px; min-width: 56px; height: 64px; border: 0; border-radius: 14px; background: #3a4a6b; color: #e8f1ff;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #controls button[data-key=" "] { background: #c94f3d; width: 92px; height: 92px; border-radius: 50%; }
@@ -62,11 +63,12 @@ let scale = 1;                         // screen pixels per game unit
 let offset = 0;                        // how far down the action is drawn
 function fitScreen() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  scale = Math.min(w / 640, h / 440);
-  canvas.width = Math.round(Math.min(1100, w / scale));
+  // The last limit always leaves room for the enemies above the sea.
+  scale = Math.min(w / 640, h / 440, (h - 100) / 320);
+  canvas.width = Math.round(Math.min(1400, w / scale));
   canvas.height = Math.round(h / scale);
-  // Keep the sea high enough that the buttons don't cover the boat.
-  offset = canvas.height - 300 - Math.max(140, 135 / scale);
+  // Sit the sea low, just high enough to keep the boat clear of the buttons.
+  offset = canvas.height - 300 - 100 / scale;
 }
 fitScreen();
 addEventListener('resize', fitScreen);
@@ -197,6 +199,8 @@ const SOUNDS = {
   puffer: () => { tone('sine', 150, 300, 0.2, 0.25); burst(0.2, 1200, 0.15); },
   gull:   () => { tone('sawtooth', 1500, 800, 0.25, 0.1); tone('sawtooth', 1300, 600, 0.25, 0.1, 0.18); },
   squid:  () => tone('square', 260, 70, 0.25, 0.1),
+  shark:  () => { tone('sawtooth', 90, 80, 0.3, 0.3); tone('sawtooth', 96, 85, 0.3, 0.3, 0.4); },
+  eel:    () => tone('sine', 90, 240, 0.7, 0.3),
   level:  () => tune([392, 523, 659], 0.14),
   over:   () => sadTrombone(),
   win:    () => tune([523, 659, 784, 659, 784, 1047], 0.16)
@@ -220,6 +224,7 @@ function startLevel(n) {
   spawnTimer = 0.5;
   fireTimer = 1.5;
   bannerTime = 2.5;                    // pause to show the level's name
+  resetCreatures();
   SOUNDS.level();
 }
 
@@ -326,6 +331,105 @@ function hurtBoat() {
   if (lives === 0) SOUNDS.over();
 }
 
+// ---------- SEA CREATURES: a shark near the surface and a moray eel in the deep ----------
+const SHARK_Y = 324;                   // how deep the shark swims; its fin reaches 306
+let shark, sharkTimer, eel, eelTimer;
+
+function resetCreatures() {
+  shark = eel = null;
+  sharkTimer = rand(4, 7);             // seconds until the first visit
+  eelTimer = rand(9, 13);
+}
+
+function updateCreatures(dt, t) {
+  // The shark: a short warning, then straight across the screen.
+  if (!shark) {
+    sharkTimer -= dt;
+    if (sharkTimer <= 0) {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      shark = { x: dir === 1 ? -60 : canvas.width + 60, dir, warn: 1.2 };
+      SOUNDS.shark();
+    }
+  } else if (shark.warn > 0) {
+    shark.warn -= dt;
+  } else {
+    shark.x += shark.dir * (110 + level * 18) * dt;
+    // It only reaches the boat when the boat is down in a trough.
+    if (Math.abs(shark.x - boat.x) < 40 && seaY(boat.x, t) + 6 > SHARK_Y - 18) hurtBoat();
+    if (shark.x < -70 || shark.x > canvas.width + 70) {
+      shark = null;
+      sharkTimer = rand(7, 12) - level;
+    }
+  }
+
+  // The eel: swims about, shivers, lurches up at the boat, then sinks back.
+  const deep = 385;
+  if (!eel) {
+    eelTimer -= dt;
+    if (eelTimer <= 0) {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      eel = { x: dir === 1 ? -20 : canvas.width + 20, y: deep, dir, mode: 'swim', time: rand(2.5, 4), trail: [] };
+    }
+    return;
+  }
+  eel.time -= dt;
+  if (eel.mode === 'swim') {
+    eel.x += eel.dir * 90 * dt;
+    eel.y = deep + Math.sin(t * 3) * 8;
+    if (eel.x < 40) eel.dir = 1;
+    if (eel.x > canvas.width - 40) eel.dir = -1;
+    if (eel.time <= 0) { eel.mode = 'ready'; eel.time = 0.7; SOUNDS.eel(); }
+  } else if (eel.mode === 'ready') {
+    eel.x += Math.sin(t * 40) * 1.5;                // the shiver is your warning
+    if (eel.time <= 0) {
+      eel.mode = 'lunge';
+      eel.vx = Math.max(-150, Math.min(150, (boat.x - eel.x) * 1.6));
+      eel.vy = -330 - level * 15;
+      SOUNDS.splash();
+    }
+  } else {
+    eel.vy += 330 * dt;                             // gravity pulls it back down
+    eel.x += eel.vx * dt;
+    eel.y += eel.vy * dt;
+  }
+  eel.trail.unshift({ x: eel.x, y: eel.y });        // the body follows the head
+  if (eel.trail.length > 24) eel.trail.pop();
+  if (Math.abs(eel.x - boat.x) < 30 && Math.abs(eel.y - (seaY(boat.x, t) - 6)) < 18) hurtBoat();
+  if (eel.mode === 'lunge' && eel.vy > 0 && eel.y >= deep) {
+    eel = null;
+    eelTimer = rand(8, 13) - level;
+  }
+}
+
+function drawCreatures(t) {
+  if (shark && shark.warn > 0) {                    // flashing warning at the edge
+    if (Math.floor(t * 8) % 2 === 0) {
+      ctx.fillStyle = '#ffd166';
+      ctx.font = 'bold 34px system-ui, sans-serif';
+      ctx.fillText('!', shark.dir === 1 ? 10 : canvas.width - 20, SHARK_Y - 40);
+    }
+  } else if (shark) {
+    ctx.save();
+    ctx.translate(shark.x, SHARK_Y);
+    ctx.scale(shark.dir, 1);                        // face the way it is going
+    ctx.globalAlpha = 0.75;                         // the body is under water
+    shape('#56657d', [[38, 2], [14, -8], [-22, -5], [-44, -16], [-36, 2], [-44, 14], [-20, 8], [14, 11]]);
+    ctx.globalAlpha = 1;
+    shape('#8795ab', [[-10, -7], [2, -19], [8, -7]]);   // fin
+    circle(24, -1, 2.5, '#ffffff');
+    ctx.restore();
+  }
+  if (eel) {
+    for (let i = eel.trail.length - 1; i >= 0; i -= 2) {
+      const p = eel.trail[i];
+      circle(p.x, p.y + Math.sin(t * 9 + i * 0.6) * 3, 9 - i * 0.25, i % 4 ? '#7fa83a' : '#a9cf52');
+    }
+    circle(eel.x, eel.y, 11, '#a9cf52');
+    circle(eel.x - 4, eel.y - 4, 2.5, '#ff4d4d');
+    circle(eel.x + 4, eel.y - 4, 2.5, '#ff4d4d');
+  }
+}
+
 // ---------- THE RULES, run many times a second ----------
 function update(dt, t) {
   const L = LEVELS[level];
@@ -349,6 +453,7 @@ function update(dt, t) {
   }
 
   if (bannerTime > 0) { bannerTime -= dt; return; }   // no enemies during the title
+  updateCreatures(dt, t);
 
   // New enemies arrive.
   spawnTimer -= dt;
@@ -515,6 +620,7 @@ function draw(t) {
   // The boat blinks while it is protected after a hit.
   if (safeTime <= 0 || Math.floor(t * 10) % 2 === 0) drawBoat(t);
   drawSea(t);                          // drawn after, so the hull sits in the water
+  drawCreatures(t);
 
   ctx.fillStyle = '#e8f1ff';
   const size = Math.max(18, 13 / scale);
