@@ -46,12 +46,12 @@ const ctx = canvas.getContext('2d');
 const LEVELS = [
   { name: 'Sky Jellies',     kind: 'jelly',  goal: 8,  max: 4, speed: 60,  wobble: 0,   fire: 1.3 },
   { name: 'Paper Kites',     kind: 'kite',   goal: 10, max: 4, speed: 80,  wobble: 0.2, fire: 1.3 },
-  { name: 'Puffer Lanterns', kind: 'puffer', goal: 12, max: 4, speed: 95,  wobble: 0.4, fire: 1.6 },
+  { name: 'Puffer Lanterns', kind: 'puffer', goal: 12, max: 4, speed: 95,  wobble: 0.4, fire: 2.13 },
   { name: 'Tin Gulls',       kind: 'gull',   goal: 14, max: 5, speed: 115, wobble: 0.6, fire: 1.4 },
   { name: 'Storm Squids',    kind: 'squid',  goal: 16, max: 5, speed: 135, wobble: 1.4, fire: 0.8 }
 ];
 const START_LEVEL = 1;                 // set to 2-5 to practise a later level
-const VERSION = '1.2';                 // goes up with every change
+const VERSION = '1.3';                 // goes up with every change
 document.getElementById('version').textContent = 'v' + VERSION;
 const FIRE_RATE = 0.75;                // all enemy fire: 1 = full, 0.75 = a quarter less
 
@@ -364,7 +364,7 @@ function updateCreatures(dt, t) {
   } else if (shark.warn > 0) {
     shark.warn -= dt;
   } else {
-    shark.x += shark.dir * (110 + level * 18) * dt;
+    shark.x += shark.dir * (165 + level * 27) * dt;
     // It only reaches the boat when the boat is down in a trough.
     if (Math.abs(shark.x - boat.x) < 32 && seaY(boat.x, t) + 6 > SHARK_Y - 18) hurtBoat();
     if (shark.x < -70 || shark.x > canvas.width + 70) {
